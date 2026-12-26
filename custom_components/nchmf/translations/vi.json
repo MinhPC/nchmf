@@ -56,20 +56,48 @@
       "condition": {
         "name": "Thời tiết"
       },
+      "warning_text": {
+        "name": "Chi tiết cảnh báo"
+      },
+      "warning_severity": {
+        "name": "Mức độ cảnh báo"
+      },
       "observation_station": {
         "name": "Trạm quan trắc"
+      },
+      "apparent_temperature": {
+        "name": "Cảm nhận"
+      },
+      "today_high": {
+        "name": "Nhiệt độ cao nhất hôm nay"
+      },
+      "today_low": {
+        "name": "Nhiệt độ thấp nhất hôm nay"
+      },
+      "tomorrow": {
+        "name": "Dự báo ngày mai"
       }
     },
     "binary_sensor": {
       "warning": {
         "name": "Cảnh báo thời tiết"
+      },
+      "rain_soon": {
+        "name": "Sắp có mưa"
       }
     }
   },
   "issues": {
     "no_data": {
       "title": "NCHMF: không có dữ liệu cho {name}",
-      "description": "API KTTV đã phản hồi cho {coords} nhưng không có nhiệt độ/dự báo dùng được. Có thể API đã đổi cấu trúc. Hãy kiểm tra bản cập nhật integration hoặc báo lỗi."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Cấu hình lại {name}",
+            "description": "Thao tác này sẽ mở lại flow Cấu hình lại cho {name} ({coords}) để bạn di chuyển điểm hoặc chọn trạm khác. Nếu nguyên nhân thật sự là API đổi cấu trúc thì cấu hình lại sẽ không giúp được — hãy kiểm tra bản cập nhật integration."
+          }
+        }
+      }
     }
   }
 }

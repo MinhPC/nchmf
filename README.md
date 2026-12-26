@@ -13,9 +13,10 @@ qua **giao diện UI** (chọn điểm trên bản đồ → chọn trạm gần
   trạm gần nhất, khớp trang chủ KTTV) + **dự báo theo giờ** (trong ngày) và **10 ngày**;
   `clear-night` ban đêm; `native_wind_bearing` (°).
   Nếu quan trắc tạm lỗi → tự lùi về dự báo (không bao giờ trống).
-- **8 sensor**: nhiệt độ (°C), độ ẩm (%), tốc độ gió (m/s, kèm `wind_dir`/`wind_bearing`),
-  lượng mưa (mm), lượng mây (%), hướng gió, thời tiết, trạm quan trắc.
-- **Binary sensor cảnh báo** — bật khi KTTV phát cảnh báo.
+- **14 sensor**: nhiệt độ, cảm nhận, độ ẩm, tốc độ gió (kèm `wind_dir`/`wind_bearing`),
+  hướng gió, lượng mưa, lượng mây, thời tiết, cao/thấp nhất hôm nay, dự báo ngày mai,
+  chi tiết + mức độ cảnh báo, trạm quan trắc.
+- **2 binary sensor** — cảnh báo thời tiết; sắp có mưa (mốc còn lại trong hôm nay).
 - **Mất kết nối** — giữ dự báo gần nhất tối đa 6 giờ (attribute `stale`), sau đó `unavailable`.
 - **Chọn địa điểm trên bản đồ** — mặc định toạ độ nhà HA, rồi **chọn trạm/phường gần nhất**
   trong danh sách kèm khoảng cách (vd *Cẩm Lệ 2.2 km*, *Hòa Xuân 2.4 km*).

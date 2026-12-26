@@ -56,20 +56,48 @@
       "condition": {
         "name": "Weather"
       },
+      "warning_text": {
+        "name": "Warning details"
+      },
+      "warning_severity": {
+        "name": "Warning severity"
+      },
       "observation_station": {
         "name": "Observation station"
+      },
+      "apparent_temperature": {
+        "name": "Feels like"
+      },
+      "today_high": {
+        "name": "Today's high"
+      },
+      "today_low": {
+        "name": "Today's low"
+      },
+      "tomorrow": {
+        "name": "Tomorrow"
       }
     },
     "binary_sensor": {
       "warning": {
         "name": "Weather warning"
+      },
+      "rain_soon": {
+        "name": "Rain expected"
       }
     }
   },
   "issues": {
     "no_data": {
       "title": "NCHMF: no data for {name}",
-      "description": "The KTTV API responded for {coords} but returned no usable temperature or forecast. The API schema may have changed. Check for an integration update, or report the issue."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Reconfigure {name}",
+            "description": "This will open the reconfigure flow for {name} ({coords}) so you can move the point or pick a different station. If the API schema actually changed, reconfiguring won't help — check for an integration update instead."
+          }
+        }
+      }
     }
   }
 }

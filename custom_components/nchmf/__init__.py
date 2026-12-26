@@ -29,7 +29,10 @@ from .const import (
     USER_AGENT,
 )
 from .parser import (
+    apparent_temperature,
+    classify_warning,
     merge_current,
+    next_rain_point,
     observation_datetime,
     parse_obs,
     pick_current,
@@ -147,6 +150,7 @@ class NchmfCoordinator(DataUpdateCoordinator):
         self._forecast_ok_at = dt_util.utcnow()
         data["stale"] = False
         self._set_current(data, now, obs)
+        data["rain_soon"] = next_rain_point(data["hourly"], now)
         self._check_health(data)
         return data
 
@@ -155,7 +159,14 @@ class NchmfCoordinator(DataUpdateCoordinator):
         """'current': ưu tiên QUAN TRẮC thật (trạm gần nhất); nếu thiếu -> dùng điểm
         dự báo gần giờ hiện tại."""
         fc_current = pick_current(data["hourly"], now.hour)
-        data["current"] = merge_current(fc_current, obs) if obs else fc_current
+        current = merge_current(fc_current, obs) if obs else dict(fc_current)
+        current["apparent_temp"] = apparent_temperature(
+            current.get("temp"), current.get("humidity"), current.get("wind_speed")
+        )
+        current["warning_type"], current["warning_severity"] = classify_warning(
+            current.get("warning")
+        )
+        data["current"] = current
         data["current_source"] = "observation" if obs else "forecast"
         when = observation_datetime(now, obs.get("obs_time")) if obs else None
         data["update_time"] = (
@@ -181,6 +192,8 @@ class NchmfCoordinator(DataUpdateCoordinator):
         # Quan trắc cũng lỗi -> giữ nguyên 'current' cũ (không lùi về dự báo).
         if obs:
             self._set_current(data, now, obs)
+        # Luôn tính lại: mốc mưa đã qua thì không còn "sắp" nữa.
+        data["rain_soon"] = next_rain_point(data["hourly"], now)
         return data
 
     def _check_health(self, data: dict) -> None:
@@ -197,10 +210,15 @@ class NchmfCoordinator(DataUpdateCoordinator):
                 self.hass,
                 DOMAIN,
                 issue_id,
-                is_fixable=False,
+                is_fixable=True,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=ISSUE_NO_DATA,
                 translation_placeholders={
+                    "name": self.config_entry.title,
+                    "coords": f"{self._lat}, {self._lon}",
+                },
+                data={
+                    "entry_id": self.config_entry.entry_id,
                     "name": self.config_entry.title,
                     "coords": f"{self._lat}, {self._lon}",
                 },

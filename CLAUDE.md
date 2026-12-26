@@ -60,11 +60,12 @@ Người dùng chỉ cần **Reconfigure (bản đồ)** để chỉnh đúng ph
 | `config_flow.py` | 2 bước: `_async_center_step` (bản đồ, dùng chung user/reconfigure) → `async_step_station` (dropdown trạm gần) + `NchmfOptionsFlow` (scan interval). |
 | `parser.py` | `transform`, `map_condition`, `wind_direction(deg)`, `pick_current`, `parse_obs` (quan trắc), `wind_bearing_vn` + `haversine_km`/`sample_points`/`rank_stations`. **Hàm THUẦN, test ngoài HA.** |
 | `weather.py` | Weather entity — condition (+ `clear-night`) + current + forecast **daily & hourly** (hourly LUÔN trả đủ 4 mốc, không lọc → tab Hourly không rỗng/không spinner) + `today_points` + `native_wind_bearing` + device_info. |
-| `sensor.py` | 8 sensor: nhiệt độ/độ ẩm/gió/**lượng mưa** (tên theo device_class) + **mây/hướng gió/điều kiện** (`translation_key`) + **trạm quan trắc** (diagnostic). Chung device_info. |
-| `binary_sensor.py` | 1 binary_sensor **cảnh báo** (`warning`, device_class `safety`): on khi `current["warning"]` (Weather_War) khác rỗng. Chung device_info. |
+| `sensor.py` | 14 sensor: nhiệt độ/độ ẩm/gió/**lượng mưa** (tên theo device_class) + mây/hướng gió/điều kiện/cảm nhận/cao-thấp hôm nay/ngày mai/chi tiết + mức độ cảnh báo (`translation_key`) + **trạm quan trắc** (diagnostic). Chung device_info. |
+| `binary_sensor.py` | 2 binary_sensor: **sắp có mưa** (`rain_soon`, mốc còn lại hôm nay có mưa) + **cảnh báo** (`warning`, device_class `safety`): on khi `current["warning"]` (Weather_War) khác rỗng. Chung device_info. |
+| `repairs.py` | Nút Fix của issue `no_data` → mở Reconfigure. Issue fixable chỉ được có `fix_flow`, KHÔNG có `description` (hassfest). |
 | `diagnostics.py` | `async_get_config_entry_diagnostics` — xuất coordinator.data + entry, **che toạ độ** (`TO_REDACT`). |
 | `const.py` | `DOMAIN`, `CONF_LAT/LON/NAME/SCAN_INTERVAL`, `API_URL`, `DEFAULT_LAT/LON`, `ICON_BASE`, `ATTRIBUTION`, `*_SCAN_INTERVAL_MINUTES`, `ISSUE_NO_DATA`, `USER_AGENT`. |
-| `manifest.json` | `config_flow: true`, `integration_type: service`, `requirements: []` (không còn bs4), `version: 2.11.0`. |
+| `manifest.json` | `config_flow: true`, `integration_type: service`, `requirements: []` (không còn bs4), `version: 2.12.0`. |
 | `strings.json` + `translations/` | config flow, options, entity names, issues (no_data) — en/vi. |
 
 Kiến trúc: 1 `DataUpdateCoordinator` gọi API + `transform` 1 lần, mọi entity là
@@ -298,6 +299,12 @@ logger:
 
 ## 12. Phiên bản
 
+- **v2.12.0** — Gộp nhánh **2.11.1** (phát triển trong repo cấu hình `HomeAssistant`, tách từ
+  2.9.0, chưa từng đưa về đây nên 2.11.0 cài đè làm mất entity): sensor cảm nhận, cao/thấp
+  hôm nay, dự báo ngày mai, chi tiết + mức độ cảnh báo (`classify_warning`); binary sensor
+  sắp có mưa; repair fixable; `condition_text` + `icon` trong forecast. Sửa khi gộp: sắp có
+  mưa không dùng `PoP`; hôm nay/ngày mai chọn theo NGÀY (`daily_for`), không theo vị trí.
+  **Mọi thay đổi component làm ở repo này.**
 - **v2.11.0** — (1) **Lặng gió** → `wind_speed=0`, `wind_dir="Lặng gió"`, không có độ; gió
   merge theo CỤM (`merge_current`) nên không trộn quan trắc với dự báo. (2) Sensor **Lượng
   mưa** bỏ `state_class` (không phải bộ đếm cộng dồn; HA có thể báo về thống kê cũ).

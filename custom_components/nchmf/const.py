@@ -41,6 +41,16 @@ STALE_MAX_HOURS = 6
 # Repairs: id issue khi gọi API OK nhưng thiếu dữ liệu lõi (API đổi schema).
 ISSUE_NO_DATA = "no_data"
 
+# Giá trị hiển thị khi KHÔNG có cảnh báo (Weather_War rỗng) — dùng thay cho
+# None/Unknown ở sensor warning_text/warning_severity để rõ là "đã kiểm tra,
+# không có cảnh báo" thay vì trông như integration lỗi/thiếu dữ liệu.
+WARNING_NONE_TEXT = "Không có cảnh báo"
+WARNING_NONE_SEVERITY = "none"
+
+# Ngưỡng để binary_sensor "sắp có mưa" bật: mốc còn lại trong hôm nay có lượng
+# mưa dự báo (mm) > ngưỡng này, HOẶC mô tả thời tiết là có mưa.
+RAIN_SOON_PRECIP_MM = 0.2
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"

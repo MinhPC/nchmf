@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
-from .const import ICON_BASE
+from .const import ICON_BASE, RAIN_SOON_PRECIP_MM
 
 # ForecastHour == 99 là bản ghi TỔNG HỢP THEO NGÀY (Tmax/Tmin);
 # các giá trị khác (1/7/13/19) là điểm dự báo TRONG NGÀY (T2m).
@@ -248,6 +248,78 @@ def parse_obs(payload) -> dict:
         "obs_ward": (o.get("StationName") or "").strip() or None,
         "obs_time": o.get("TimeObservation"),
     }
+
+
+def apparent_temperature(temp_c, humidity, wind_speed_ms=None):
+    """Nhiệt độ cảm nhận ("feels like") theo công thức Apparent Temperature của
+    BOM (Úc): kết hợp độ ẩm (nóng ẩm oi bức) và gió (làm mát) — không cần field
+    API mới, chỉ dùng temp/humidity/wind đã có sẵn. None nếu thiếu temp/humidity.
+    """
+    if temp_c is None or humidity is None:
+        return None
+    wind = wind_speed_ms or 0
+    vapor_pressure = (humidity / 100) * 6.105 * math.exp(
+        17.27 * temp_c / (237.7 + temp_c)
+    )
+    at = temp_c + 0.33 * vapor_pressure - 0.70 * wind - 4.00
+    return round(at, 1)
+
+
+# Phân loại cảnh báo (Weather_War) theo loại + mức độ, để automation lọc được
+# (vd chỉ báo khi có bão/lũ, bỏ qua cảnh báo nắng nóng nhẹ). Thứ tự kiểm tra ưu
+# tiên loại NGUY HIỂM cao trước ("mưa lớn" có thể xuất hiện cùng câu với "lũ").
+_WARNING_RULES = [
+    (("bão", "áp thấp nhiệt đới"), "storm", "severe"),
+    (("lũ quét", "sạt lở", "lũ", "ngập"), "flood", "severe"),
+    (("giông", "dông", "lốc", "sét", "mưa đá"), "thunderstorm", "moderate"),
+    (("mưa lớn", "mưa to"), "heavy_rain", "moderate"),
+    (("nắng nóng",), "heat", "moderate"),
+    (("rét đậm", "rét hại", "sương muối", "sương giá"), "cold", "moderate"),
+    (("sương mù",), "fog", "minor"),
+]
+
+
+def classify_warning(text: str | None) -> tuple[str | None, str | None]:
+    """Weather_War (tiếng Việt) -> (loại, mức độ). (None, None) nếu không có
+    cảnh báo. Mức độ: severe / moderate / minor."""
+    if not text:
+        return None, None
+    c = text.lower()
+    for keywords, wtype, severity in _WARNING_RULES:
+        if any(kw in c for kw in keywords):
+            return wtype, severity
+    return "other", "minor"
+
+
+def next_rain_point(
+    hourly: list[dict], now: datetime, precip_mm: float = RAIN_SOON_PRECIP_MM
+) -> dict | None:
+    """Mốc dự báo SỚM NHẤT sau `now`, trong cùng ngày, có mưa: lượng mưa >
+    `precip_mm` hoặc mô tả thời tiết là có mưa. None nếu không có.
+
+    So theo datetime (không theo giờ) để forecast cũ của hôm qua không bị coi là
+    mốc sắp tới.
+    """
+    for h in sorted(hourly, key=lambda h: h.get("datetime") or ""):
+        if not h.get("datetime"):
+            continue
+        when = datetime.fromisoformat(h["datetime"])
+        if when <= now or when.date() != now.date():
+            continue
+        if (h.get("precipitation") or 0) > precip_mm or h.get("condition") in (
+            "rainy",
+            "lightning-rainy",
+        ):
+            return h
+    return None
+
+
+def daily_for(daily: list[dict], day: date) -> dict:
+    """Bản ghi daily của ngày `day`. {} nếu không có."""
+    prefix = day.isoformat()
+    return next(
+        (d for d in daily if (d.get("datetime") or "").startswith(prefix)), {}
+    )
 
 
 def haversine_km(lat1, lon1, lat2, lon2) -> float:

@@ -74,6 +74,10 @@ class NchmfWeather(CoordinatorEntity, WeatherEntity):
         return self._current.get("temp")
 
     @property
+    def native_apparent_temperature(self):
+        return self._current.get("apparent_temp")
+
+    @property
     def humidity(self):
         return self._current.get("humidity")
 
@@ -106,6 +110,8 @@ class NchmfWeather(CoordinatorEntity, WeatherEntity):
             "cloud": cur.get("cloud"),
             "icon_url": cur.get("icon"),  # icon thật của KTTV cho hiện tại
             "warning": cur.get("warning"),  # cảnh báo (Weather_War), None nếu không có
+            "warning_type": cur.get("warning_type"),
+            "warning_severity": cur.get("warning_severity"),
             "update_time": data.get("update_time"),
             # Nguồn 'hiện tại': quan trắc thật (trạm gần nhất) hay dự báo.
             "current_source": data.get("current_source"),
@@ -152,18 +158,28 @@ class NchmfWeather(CoordinatorEntity, WeatherEntity):
         for d in records:
             if not d.get("datetime"):
                 continue
-            out.append(
-                Forecast(
-                    datetime=d["datetime"],
-                    condition=d.get("condition"),
-                    native_temperature=d.get("temperature", d.get("temp")),
-                    native_templow=d.get("templow"),
-                    humidity=d.get("humidity"),
-                    native_wind_speed=d.get("wind_speed"),
-                    wind_bearing=d.get("wind_bearing"),
-                    native_precipitation=d.get("precipitation"),
-                )
+            entry = Forecast(
+                datetime=d["datetime"],
+                condition=d.get("condition"),
+                native_temperature=d.get("temperature", d.get("temp")),
+                native_templow=d.get("templow"),
+                humidity=d.get("humidity"),
+                native_wind_speed=d.get("wind_speed"),
+                wind_bearing=d.get("wind_bearing"),
+                native_precipitation=d.get("precipitation"),
             )
+            # Forecast TypedDict của HA không có field này, nhưng
+            # WeatherEntity._convert_forecast copy nguyên dict(_forecast_entry)
+            # (không dựng lại từ danh sách field chuẩn) -> field thừa vẫn sống
+            # sót tới tận response của service weather.get_forecasts. Giữ câu
+            # mô tả tiếng Việt gốc (Weather_Text) cho card tự dựng dùng, thay vì
+            # tự dịch lại từ mã condition chuẩn.
+            entry["condition_text"] = d.get("condition_text")
+            # Icon ẢNH THẬT của KTTV (đã prefix ICON_BASE trong parser.py) —
+            # cho card tự dựng dùng <img>, đúng bộ icon màu của trang gốc
+            # thay vì icon đơn sắc mdi.
+            entry["icon"] = d.get("icon")
+            out.append(entry)
         return out
 
     async def async_forecast_daily(self) -> list[Forecast]:

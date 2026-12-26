@@ -109,6 +109,61 @@ def test_observation_datetime(now, obs_time, expected):
     assert result == expected.replace(tzinfo=TZ)
 
 
+def _point(hour, precipitation=0.0, condition="cloudy", day=26):
+    return {
+        "datetime": datetime(2026, 12, day, hour, tzinfo=TZ).isoformat(),
+        "precipitation": precipitation,
+        "condition": condition,
+    }
+
+
+NOW = datetime(2026, 12, 26, 8, tzinfo=TZ)
+
+
+@pytest.mark.parametrize(
+    "rainy_point",
+    [_point(13, precipitation=5.4), _point(13, condition="rainy")],
+)
+def test_next_rain_point(rainy_point):
+    hourly = [_point(7, precipitation=9), rainy_point, _point(19, precipitation=9)]
+    assert parser.next_rain_point(hourly, NOW) == rainy_point
+
+
+def test_next_rain_point_ignores_dry_and_old_forecast():
+    assert parser.next_rain_point([_point(13, precipitation=0.01)], NOW) is None
+    assert parser.next_rain_point([_point(13, 9, day=25)], NOW) is None
+
+
+def test_daily_for_picks_by_date_not_position():
+    daily = [
+        {"datetime": "2026-12-25T00:00:00+07:00", "temperature": 1},
+        {"datetime": "2026-12-26T00:00:00+07:00", "temperature": 2},
+    ]
+    assert parser.daily_for(daily, NOW.date())["temperature"] == 2
+    assert parser.daily_for([], NOW.date()) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (None, (None, None)),
+        ("Cảnh báo bão số 3", ("storm", "severe")),
+        ("Nguy cơ lũ quét, sạt lở", ("flood", "severe")),
+        ("Cảnh báo nắng nóng", ("heat", "moderate")),
+        ("Cảnh báo gió mạnh", ("other", "minor")),
+    ],
+)
+def test_classify_warning(text, expected):
+    assert parser.classify_warning(text) == expected
+
+
+def test_apparent_temperature():
+    assert parser.apparent_temperature(None, 80) is None
+    calm = parser.apparent_temperature(30, 80, 0)
+    assert calm > 30
+    assert parser.apparent_temperature(30, 80, 5) == pytest.approx(calm - 3.5)
+
+
 @pytest.mark.parametrize("obs_time", [None, "", "25"])
 def test_observation_datetime_unreadable(obs_time):
     assert parser.observation_datetime(datetime(2026, 12, 26), obs_time) is None
