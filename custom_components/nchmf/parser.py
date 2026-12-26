@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
@@ -270,7 +271,7 @@ def apparent_temperature(temp_c, humidity, wind_speed_ms=None):
 # tiên loại NGUY HIỂM cao trước ("mưa lớn" có thể xuất hiện cùng câu với "lũ").
 _WARNING_RULES = [
     (("bão", "áp thấp nhiệt đới"), "storm", "severe"),
-    (("lũ quét", "sạt lở", "lũ", "ngập"), "flood", "severe"),
+    (("lũ", "lụt", "sạt lở", "ngập"), "flood", "severe"),
     (("giông", "dông", "lốc", "sét", "mưa đá"), "thunderstorm", "moderate"),
     (("mưa lớn", "mưa to"), "heavy_rain", "moderate"),
     (("nắng nóng",), "heat", "moderate"),
@@ -284,32 +285,63 @@ def classify_warning(text: str | None) -> tuple[str | None, str | None]:
     cảnh báo. Mức độ: severe / moderate / minor."""
     if not text:
         return None, None
-    c = text.lower()
+    # NFC + khớp NGUYÊN TỪ: "lũ" không được khớp "lũy" (mưa tích lũy).
+    c = unicodedata.normalize("NFC", text).lower()
     for keywords, wtype, severity in _WARNING_RULES:
-        if any(kw in c for kw in keywords):
+        if any(re.search(rf"\b{kw}\b", c) for kw in keywords):
             return wtype, severity
     return "other", "minor"
 
 
-def next_rain_point(
-    hourly: list[dict], now: datetime, precip_mm: float = RAIN_SOON_PRECIP_MM
-) -> dict | None:
-    """Mốc dự báo SỚM NHẤT sau `now`, trong cùng ngày, có mưa: lượng mưa >
-    `precip_mm` hoặc mô tả thời tiết là có mưa. None nếu không có.
+def collect_warnings(records: list[dict], days: tuple[date, ...]) -> str | None:
+    """Gộp `warning` (khử trùng) của mọi bản ghi thuộc các ngày `days`. None nếu
+    không có."""
+    prefixes = tuple(d.isoformat() for d in days)
+    texts = dict.fromkeys(
+        r["warning"]
+        for r in records
+        if r.get("warning") and (r.get("datetime") or "").startswith(prefixes)
+    )
+    return "; ".join(texts) or None
 
-    So theo datetime (không theo giờ) để forecast cũ của hôm qua không bị coi là
-    mốc sắp tới.
+
+_RAIN_CONDITIONS = ("rainy", "lightning-rainy")
+
+
+def next_rain_point(
+    hourly: list[dict],
+    now: datetime,
+    obs: dict | None = None,
+    precip_mm: float = RAIN_SOON_PRECIP_MM,
+) -> dict | None:
+    """Mưa đang diễn ra hoặc sắp tới trong hôm nay. None nếu không có.
+
+    Quan trắc mô tả đang mưa -> trả luôn (không xét `Rainfall` vì chưa rõ là
+    lượng tích luỹ trong bao lâu). Nếu không, trả mốc dự báo SỚM NHẤT còn hiệu
+    lực có mưa: lượng mưa > `precip_mm` hoặc mô tả là có mưa. Mốc còn hiệu lực
+    cho tới mốc kế tiếp (mốc cuối: hết ngày).
+
+    So theo ngày của datetime để forecast cũ của hôm qua không bị coi là mốc
+    sắp tới.
     """
-    for h in sorted(hourly, key=lambda h: h.get("datetime") or ""):
-        if not h.get("datetime"):
+    if obs and obs.get("condition") in _RAIN_CONDITIONS:
+        when = observation_datetime(now, obs.get("obs_time")) or now
+        return {**obs, "datetime": when.isoformat()}
+    points = sorted(
+        (
+            (datetime.fromisoformat(h["datetime"]), h)
+            for h in hourly
+            if h.get("datetime")
+        ),
+        key=lambda p: p[0],
+    )
+    for i, (when, h) in enumerate(points):
+        ends = points[i + 1][0] if i + 1 < len(points) else None
+        if when.date() != now.date() or (ends and ends <= now):
             continue
-        when = datetime.fromisoformat(h["datetime"])
-        if when <= now or when.date() != now.date():
-            continue
-        if (h.get("precipitation") or 0) > precip_mm or h.get("condition") in (
-            "rainy",
-            "lightning-rainy",
-        ):
+        if (h.get("precipitation") or 0) > precip_mm or h.get(
+            "condition"
+        ) in _RAIN_CONDITIONS:
             return h
     return None
 

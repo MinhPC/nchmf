@@ -90,14 +90,7 @@
   "issues": {
     "no_data": {
       "title": "NCHMF: không có dữ liệu cho {name}",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Cấu hình lại {name}",
-            "description": "Thao tác này sẽ mở lại flow Cấu hình lại cho {name} ({coords}) để bạn di chuyển điểm hoặc chọn trạm khác. Nếu nguyên nhân thật sự là API đổi cấu trúc thì cấu hình lại sẽ không giúp được — hãy kiểm tra bản cập nhật integration."
-          }
-        }
-      }
+      "description": "API KTTV có phản hồi cho {name} ({coords}) nhưng không có dữ liệu dùng được. Vào Cài đặt > Thiết bị & dịch vụ > Vietnam Weather, chọn Cấu hình lại để đổi điểm hoặc trạm. Nếu API đã đổi cấu trúc, hãy kiểm tra bản cập nhật integration."
     }
   }
 }

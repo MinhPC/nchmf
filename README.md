@@ -16,7 +16,7 @@ qua **giao diện UI** (chọn điểm trên bản đồ → chọn trạm gần
 - **14 sensor**: nhiệt độ, cảm nhận, độ ẩm, tốc độ gió (kèm `wind_dir`/`wind_bearing`),
   hướng gió, lượng mưa, lượng mây, thời tiết, cao/thấp nhất hôm nay, dự báo ngày mai,
   chi tiết + mức độ cảnh báo, trạm quan trắc.
-- **2 binary sensor** — cảnh báo thời tiết; sắp có mưa (mốc còn lại trong hôm nay).
+- **2 binary sensor** — cảnh báo thời tiết; sắp có mưa (đang mưa hoặc còn mốc có mưa trong hôm nay).
 - **Mất kết nối** — giữ dự báo gần nhất tối đa 6 giờ (attribute `stale`), sau đó `unavailable`.
 - **Chọn địa điểm trên bản đồ** — mặc định toạ độ nhà HA, rồi **chọn trạm/phường gần nhất**
   trong danh sách kèm khoảng cách (vd *Cẩm Lệ 2.2 km*, *Hòa Xuân 2.4 km*).

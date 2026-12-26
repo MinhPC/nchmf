@@ -31,6 +31,7 @@ from .const import (
 from .parser import (
     apparent_temperature,
     classify_warning,
+    collect_warnings,
     merge_current,
     next_rain_point,
     observation_datetime,
@@ -150,7 +151,7 @@ class NchmfCoordinator(DataUpdateCoordinator):
         self._forecast_ok_at = dt_util.utcnow()
         data["stale"] = False
         self._set_current(data, now, obs)
-        data["rain_soon"] = next_rain_point(data["hourly"], now)
+        data["rain_soon"] = next_rain_point(data["hourly"], now, obs)
         self._check_health(data)
         return data
 
@@ -163,15 +164,29 @@ class NchmfCoordinator(DataUpdateCoordinator):
         current["apparent_temp"] = apparent_temperature(
             current.get("temp"), current.get("humidity"), current.get("wind_speed")
         )
-        current["warning_type"], current["warning_severity"] = classify_warning(
-            current.get("warning")
-        )
         data["current"] = current
+        NchmfCoordinator._set_warning(data, now)
         data["current_source"] = "observation" if obs else "forecast"
         when = observation_datetime(now, obs.get("obs_time")) if obs else None
         data["update_time"] = (
             when.isoformat() if when else data["current"].get("datetime")
         )
+
+    @staticmethod
+    def _set_warning(data: dict, now) -> None:
+        """Cảnh báo lấy từ MỌI mốc + bản ghi ngày của hôm nay và ngày mai, không
+        chỉ mốc đang là 'current'. Gán dict mới để không sửa data lần trước."""
+        today = now.date()
+        text = collect_warnings(
+            data["hourly"] + data["daily"], (today, today + timedelta(days=1))
+        )
+        wtype, severity = classify_warning(text)
+        data["current"] = {
+            **data["current"],
+            "warning": text,
+            "warning_type": wtype,
+            "warning_severity": severity,
+        }
 
     def _keep_last(
         self, msg: str, now, obs: dict, err: Exception | None = None
@@ -192,8 +207,10 @@ class NchmfCoordinator(DataUpdateCoordinator):
         # Quan trắc cũng lỗi -> giữ nguyên 'current' cũ (không lùi về dự báo).
         if obs:
             self._set_current(data, now, obs)
+        else:
+            self._set_warning(data, now)  # qua nửa đêm: bỏ cảnh báo ngày cũ
         # Luôn tính lại: mốc mưa đã qua thì không còn "sắp" nữa.
-        data["rain_soon"] = next_rain_point(data["hourly"], now)
+        data["rain_soon"] = next_rain_point(data["hourly"], now, obs)
         return data
 
     def _check_health(self, data: dict) -> None:
@@ -210,15 +227,10 @@ class NchmfCoordinator(DataUpdateCoordinator):
                 self.hass,
                 DOMAIN,
                 issue_id,
-                is_fixable=True,
+                is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=ISSUE_NO_DATA,
                 translation_placeholders={
-                    "name": self.config_entry.title,
-                    "coords": f"{self._lat}, {self._lon}",
-                },
-                data={
-                    "entry_id": self.config_entry.entry_id,
                     "name": self.config_entry.title,
                     "coords": f"{self._lat}, {self._lon}",
                 },

@@ -90,14 +90,7 @@
   "issues": {
     "no_data": {
       "title": "NCHMF: no data for {name}",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Reconfigure {name}",
-            "description": "This will open the reconfigure flow for {name} ({coords}) so you can move the point or pick a different station. If the API schema actually changed, reconfiguring won't help — check for an integration update instead."
-          }
-        }
-      }
+      "description": "The KTTV API responded for {name} ({coords}) but returned no usable data. Open Settings > Devices & services > Vietnam Weather and use Reconfigure to move the point or pick another station. If the API schema changed, check for an integration update instead."
     }
   }
 }

@@ -126,7 +126,35 @@ NOW = datetime(2026, 12, 26, 8, tzinfo=TZ)
 )
 def test_next_rain_point(rainy_point):
     hourly = [_point(7, precipitation=9), rainy_point, _point(19, precipitation=9)]
-    assert parser.next_rain_point(hourly, NOW) == rainy_point
+    assert parser.next_rain_point(hourly, NOW.replace(hour=13)) == rainy_point
+
+
+@pytest.mark.parametrize("hour", [13, 18, 23])
+def test_next_rain_point_keeps_running_slot(hour):
+    last = _point(19 if hour == 23 else 13, 5)
+    hourly = [_point(7), last] + ([] if hour == 23 else [_point(19)])
+    assert parser.next_rain_point(hourly, NOW.replace(hour=hour, minute=5)) == last
+
+
+def test_next_rain_point_observed_rain():
+    obs = {"condition": "rainy", "obs_time": 8, "precipitation": 1.0}
+    point = parser.next_rain_point([], NOW, obs)
+    assert point["datetime"] == NOW.isoformat()
+    dry = {"condition": "cloudy", "precipitation": 9}
+    assert parser.next_rain_point([], NOW, dry) is None
+
+
+def test_collect_warnings():
+    records = [
+        {"datetime": "2026-12-25T00:00:00+07:00", "warning": "cũ"},
+        {"datetime": "2026-12-26T07:00:00+07:00", "warning": None},
+        {"datetime": "2026-12-26T19:00:00+07:00", "warning": "mưa to"},
+        {"datetime": "2026-12-26T00:00:00+07:00", "warning": "mưa to"},
+        {"datetime": "2026-12-27T00:00:00+07:00", "warning": "lũ"},
+    ]
+    days = (NOW.date(), NOW.date().replace(day=27))
+    assert parser.collect_warnings(records, days) == "mưa to; lũ"
+    assert parser.collect_warnings(records[:2], days) is None
 
 
 def test_next_rain_point_ignores_dry_and_old_forecast():
@@ -151,6 +179,10 @@ def test_daily_for_picks_by_date_not_position():
         ("Nguy cơ lũ quét, sạt lở", ("flood", "severe")),
         ("Cảnh báo nắng nóng", ("heat", "moderate")),
         ("Cảnh báo gió mạnh", ("other", "minor")),
+        ("Tổng lượng mưa tích lũy 30-60mm", ("other", "minor")),
+        ("Mưa to, lượng mưa tích lũy trên 80mm", ("heavy_rain", "moderate")),
+        ("Cảnh báo lụt trên diện rộng", ("flood", "severe")),
+        ("Lũ trên các sông", ("flood", "severe")),
     ],
 )
 def test_classify_warning(text, expected):
