@@ -47,9 +47,6 @@
   },
   "entity": {
     "sensor": {
-      "precipitation_probability": {
-        "name": "Precipitation probability"
-      },
       "cloud": {
         "name": "Cloud cover"
       },

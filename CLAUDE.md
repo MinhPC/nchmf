@@ -60,12 +60,12 @@ Người dùng chỉ cần **Reconfigure (bản đồ)** để chỉnh đúng ph
 | `config_flow.py` | 2 bước: `_async_center_step` (bản đồ, dùng chung user/reconfigure) → `async_step_station` (dropdown trạm gần) + `NchmfOptionsFlow` (scan interval). |
 | `parser.py` | `transform`, `map_condition`, `wind_direction(deg)`, `pick_current`, `parse_obs` (quan trắc), `wind_bearing_vn` + `haversine_km`/`sample_points`/`rank_stations`. **Hàm THUẦN, test ngoài HA.** |
 | `weather.py` | Weather entity — condition (+ `clear-night`) + current + forecast **daily & hourly** (hourly LUÔN trả đủ 4 mốc, không lọc → tab Hourly không rỗng/không spinner) + `today_points` + `native_wind_bearing` + device_info. |
-| `sensor.py` | 9 sensor: nhiệt độ/độ ẩm/gió/**lượng mưa** (tên theo device_class) + **xác suất mưa/mây/hướng gió/điều kiện** (`translation_key`) + **trạm quan trắc** (diagnostic). Chung device_info. |
+| `sensor.py` | 8 sensor: nhiệt độ/độ ẩm/gió/**lượng mưa** (tên theo device_class) + **mây/hướng gió/điều kiện** (`translation_key`) + **trạm quan trắc** (diagnostic). Chung device_info. |
 | `binary_sensor.py` | 1 binary_sensor **cảnh báo** (`warning`, device_class `safety`): on khi `current["warning"]` (Weather_War) khác rỗng. Chung device_info. |
-| `diagnostics.py` | `async_get_config_entry_diagnostics` — xuất coordinator.data + entry (lat/lon). |
+| `diagnostics.py` | `async_get_config_entry_diagnostics` — xuất coordinator.data + entry, **che toạ độ** (`TO_REDACT`). |
 | `const.py` | `DOMAIN`, `CONF_LAT/LON/NAME/SCAN_INTERVAL`, `API_URL`, `DEFAULT_LAT/LON`, `ICON_BASE`, `ATTRIBUTION`, `*_SCAN_INTERVAL_MINUTES`, `ISSUE_NO_DATA`, `USER_AGENT`. |
-| `manifest.json` | `config_flow: true`, `integration_type: service`, `requirements: []` (không còn bs4), `version: 2.10.0`. |
-| `strings.json` + `translations/` | config flow, options, entity (precipitation_probability), issues (no_data) — en/vi. |
+| `manifest.json` | `config_flow: true`, `integration_type: service`, `requirements: []` (không còn bs4), `version: 2.11.0`. |
+| `strings.json` + `translations/` | config flow, options, entity names, issues (no_data) — en/vi. |
 
 Kiến trúc: 1 `DataUpdateCoordinator` gọi API + `transform` 1 lần, mọi entity là
 `CoordinatorEntity` đọc chung `coordinator.data`. `transform` là JSON thuần → chạy
@@ -91,7 +91,7 @@ Forecasts[]           -> mỗi phần tử:
   Tmax / Tmin   cao/thấp trong ngày            (null khi ForecastHour!=99)
   Speed         tốc độ gió (m/s)
   Direction     HƯỚNG GIÓ THEO ĐỘ (0-360)  -> wind_bearing trực tiếp, wind_direction() ra nhãn VN
-  PoP           xác suất mưa (%)
+  PoP           KHÔNG phải xác suất mưa (chưa rõ nghĩa) -> bỏ qua
   Prec          lượng mưa (mm)
   RH            độ ẩm (%)
   Cloud         độ mây (0-1)
@@ -116,16 +116,16 @@ Forecasts[]           -> mỗi phần tử:
   "station_id": str,
   "lat": float, "lon": float,
   "hourly": [ {datetime:isostr, hour:int, temp:int, humidity:int, wind_speed:float,
-               wind_bearing:float, wind_dir:str, pop:int, precipitation:float,
+               wind_bearing:float, wind_dir:str, precipitation:float,
                cloud:float, condition:str, condition_text:str, icon:str|None}, ... ],  # 4 điểm
   "daily":  [ {datetime:isostr, temperature:int(Tmax), templow:int(Tmin), ...cùng key phụ}, ... ], # 10 ngày
   # gắn ở coordinator._async_update_data (cần dt_util.now()):
   "current": {...},          # = {**điểm hourly gần giờ, **{k:v của parse_obs nếu v!=None}} khi có obs;
                              #   obs đè temp/humidity/wind/condition/precipitation NHƯNG chỉ field
-                             #   có giá trị (field obs None KHÔNG xoá forecast tốt), GIỮ pop từ forecast.
+                             #   có giá trị (field obs None KHÔNG xoá forecast tốt).
                              #   parse_obs thêm: obs_station, obs_time. {} nếu cả hai rỗng.
   "current_source": str,     # "observation" (có quan trắc) | "forecast" (fallback)
-  "stale": bool,             # True = lần update gần nhất lỗi, đang giữ data cũ (v2.10.0)
+  "stale": bool,             # True = forecast lần gần nhất lỗi, đang giữ forecast cũ (tối đa STALE_MAX_HOURS)
   "update_time": str,        # giờ QUAN TRẮC thật (obs_time trong ngày) nếu có, else datetime điểm dự báo
 }
 ```
@@ -170,11 +170,11 @@ entity_id do HA sinh từ tên device (entry.title = tên phường) + tên enti
   không bao giờ rỗng → tab Hourly không quay vòng (spinner chỉ xảy ra khi forecast rỗng).
   Lỗi 2.6.0/2.7.0: `_future_only` lọc hết mốc cuối ngày → rỗng → spinner (đã bỏ lọc ở 2.8.0).
   Forecast có `native_temperature/templow, humidity, native_wind_speed, wind_bearing,
-  precipitation_probability, native_precipitation`. `native_wind_bearing` = Direction (độ).
-  Attr phụ: `location, province, condition_text, wind_dir, wind_speed_ms, precipitation_probability,
+  native_precipitation`. `native_wind_bearing` = Direction (độ).
+  Attr phụ: `location, province, condition_text, wind_dir, wind_speed_ms,
   precipitation, cloud, icon_url (icon KTTV hiện tại), warning, update_time, current_source,
   observation_station/time`, và `today_points` (4 mốc 1/7/13/19h hôm nay: hour/temp/condition/
-  pop/icon — `_unrecorded_attributes`) để CARD tự render "diễn biến hôm nay" mà KHÔNG đẩy vào
+  icon — `_unrecorded_attributes`) để CARD tự render "diễn biến hôm nay" mà KHÔNG đẩy vào
   tab Hourly của HA (tránh spinner khi mốc đã qua).
   Card: `type: weather-forecast`, `forecast_type: daily` hoặc `hourly`.
   > **Custom card ĐÃ BỎ** (v2.6.0). Trước đây weather phơi thêm 2 mảng
@@ -185,7 +185,6 @@ entity_id do HA sinh từ tên device (entry.title = tên phường) + tên enti
 - Sensor Nhiệt độ (°C, temperature) — current.temp
 - Sensor Độ ẩm (%, humidity)
 - Sensor Gió (m/s, wind_speed; attr `wind_dir`, `wind_bearing`)
-- Sensor **Xác suất mưa** (%, `translation_key: precipitation_probability`; attr `precipitation`)
 - Sensor **Lượng mưa** (mm, device_class precipitation) — current.precipitation
 - Sensor **Lượng mây** (%, `translation_key: cloud`) — Cloud (0..1) ×100
 - Sensor **Hướng gió** (nhãn VN, `translation_key: wind_direction`; attr `wind_bearing` độ)
@@ -196,13 +195,13 @@ entity_id do HA sinh từ tên device (entry.title = tên phường) + tên enti
   cảnh báo `Weather_War`; attr `warning` = nội dung cảnh báo)
 
 Tất cả có `attribution` = KTTV. (Sensor "10 ngày qua" của bản HTML đã BỎ — API không có
-chuỗi quá khứ; thay bằng sensor xác suất mưa.)
+chuỗi quá khứ.)
 
 ---
 
 ## 8. Quyết định thiết kế & lý do (đừng "sửa" lại kẻo hỏng)
 
-- **API JSON thay scrape HTML**: chính xác theo phường + có hourly + PoP + ổn định hơn.
+- **API JSON thay scrape HTML**: chính xác theo phường + có hourly + ổn định hơn.
   Bỏ `beautifulsoup4` khỏi requirements.
 - **Verify SSL bình thường**: cert khituongvietnam.gov.vn hợp lệ → KHÔNG `ssl=False`.
 - **`current` = điểm gần giờ hiện tại** (`pick_current(hourly, dt_util.now().hour)`): API
@@ -232,6 +231,9 @@ chuỗi quá khứ; thay bằng sensor xác suất mưa.)
 ---
 
 ## 9. Cách test `transform` NGOÀI Home Assistant (không cần HA chạy)
+
+Test tự động: `pytest tests` (`tests/conftest.py` stub `dt_util`; CI chạy ở job `test`).
+Muốn chạy tay với JSON thật thì làm như dưới.
 
 `parser.py` chỉ phụ thuộc `dt_util` + import `.const`. Stub `dt_util`, nạp package tối giản
 (`nchmf.const` + `nchmf.parser`) rồi gọi `transform`:
@@ -296,6 +298,18 @@ logger:
 
 ## 12. Phiên bản
 
+- **v2.11.0** — (1) **Lặng gió** → `wind_speed=0`, `wind_dir="Lặng gió"`, không có độ; gió
+  merge theo CỤM (`merge_current`) nên không trộn quan trắc với dự báo. (2) Sensor **Lượng
+  mưa** bỏ `state_class` (không phải bộ đếm cộng dồn; HA có thể báo về thống kê cũ).
+  (3) **Stale có hạn**: forecast lỗi vẫn cập nhật quan trắc; quá `STALE_MAX_HOURS` (6h) →
+  `UpdateFailed`. (4) `templow=None` cho ngày cuối chuỗi khi Tmax == Tmin. (5) `update_time`
+  không còn rơi vào tương lai lúc qua nửa đêm (`observation_datetime`). (6) Dò trạm lỗi
+  toàn bộ → `cannot_connect`. (7) Diagnostics che toạ độ. (8) Thêm `tests/` + job pytest.
+  (9) **Bỏ "Xác suất mưa"**: sensor, `precipitation_probability`, `pop` trong `today_points`;
+  sensor cũ tự xoá khỏi entity registry. `PoP` của API KHÔNG phải xác suất mưa — mẫu
+  26/12/2026 (32 trạm, 448 bản ghi): 96 chỉ xuất hiện khi Prec = 0.0; ngày mưa >10mm
+  không quá 71. ĐỪNG thêm lại nếu chưa xác minh được nghĩa. API quan trắc hiện trả `StationName` = tên TRẠM
+  (giống `Name`), không còn là phường như mô tả ở 2.9.0.
 - **v2.10.0** — **Giữ dữ liệu gần nhất khi mất kết nối**. Trước đây forecast fetch/transform
   lỗi → `UpdateFailed` → mọi entity `unavailable`. Giờ `NchmfCoordinator._keep_last` trả lại
   `self.data` lần trước kèm `data["stale"]=True` (log warning CHỈ 1 lần mỗi đợt lỗi); fetch OK

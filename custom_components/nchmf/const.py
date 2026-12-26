@@ -35,6 +35,9 @@ DEFAULT_SCAN_INTERVAL_MINUTES = 30
 MIN_SCAN_INTERVAL_MINUTES = 10
 MAX_SCAN_INTERVAL_MINUTES = 180
 
+# Khi API dự báo lỗi, giữ dữ liệu cũ tối đa bấy nhiêu giờ rồi mới unavailable.
+STALE_MAX_HOURS = 6
+
 # Repairs: id issue khi gọi API OK nhưng thiếu dữ liệu lõi (API đổi schema).
 ISSUE_NO_DATA = "no_data"
 

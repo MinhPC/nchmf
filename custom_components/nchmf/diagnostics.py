@@ -3,10 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_LAT, CONF_LON, DOMAIN
+
+# Toạ độ người dùng/trạm -> che (file diagnostics hay được đính vào issue công khai).
+TO_REDACT = {CONF_LAT, CONF_LON, "lat", "lon"}
 
 
 async def async_get_config_entry_diagnostics(
@@ -14,7 +18,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Xuất trạng thái coordinator + dữ liệu đã chuẩn hoá để chẩn đoán."""
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    return {
+    diagnostics = {
         "entry": {
             "title": entry.title,
             "latitude": entry.data.get(CONF_LAT),
@@ -29,3 +33,4 @@ async def async_get_config_entry_diagnostics(
         ),
         "data": coordinator.data,
     }
+    return async_redact_data(diagnostics, TO_REDACT)

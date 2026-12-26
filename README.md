@@ -11,10 +11,12 @@ qua **giao diện UI** (chọn điểm trên bản đồ → chọn trạm gần
 
 - **Weather entity** — *hiện tại lấy từ quan trắc thật* (nhiệt độ/độ ẩm/gió/mưa/điều kiện của
   trạm gần nhất, khớp trang chủ KTTV) + **dự báo theo giờ** (trong ngày) và **10 ngày**;
-  `clear-night` ban đêm; `native_wind_bearing` (°); xác suất mưa (PoP).
+  `clear-night` ban đêm; `native_wind_bearing` (°).
   Nếu quan trắc tạm lỗi → tự lùi về dự báo (không bao giờ trống).
-- **Sensor**: nhiệt độ (°C), độ ẩm (%), tốc độ gió (m/s, kèm `wind_dir`/`wind_bearing`),
-  **xác suất mưa** (%).
+- **8 sensor**: nhiệt độ (°C), độ ẩm (%), tốc độ gió (m/s, kèm `wind_dir`/`wind_bearing`),
+  lượng mưa (mm), lượng mây (%), hướng gió, thời tiết, trạm quan trắc.
+- **Binary sensor cảnh báo** — bật khi KTTV phát cảnh báo.
+- **Mất kết nối** — giữ dự báo gần nhất tối đa 6 giờ (attribute `stale`), sau đó `unavailable`.
 - **Chọn địa điểm trên bản đồ** — mặc định toạ độ nhà HA, rồi **chọn trạm/phường gần nhất**
   trong danh sách kèm khoảng cách (vd *Cẩm Lệ 2.2 km*, *Hòa Xuân 2.4 km*).
 - **Nhiều địa điểm**, mỗi cái là 1 device; **Reconfigure** đổi vị trí/tên; **Options** đổi chu kỳ cập nhật.

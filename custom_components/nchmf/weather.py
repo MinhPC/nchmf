@@ -102,7 +102,6 @@ class NchmfWeather(CoordinatorEntity, WeatherEntity):
             # Tốc độ gió THÔ (m/s) — HA quy đổi native_wind_speed sang đơn vị hệ thống
             # (thường km/h) ở attr wind_speed; attr này giữ m/s như nguồn/trang chủ.
             "wind_speed_ms": cur.get("wind_speed"),
-            "precipitation_probability": cur.get("pop"),
             "precipitation": cur.get("precipitation"),
             "cloud": cur.get("cloud"),
             "icon_url": cur.get("icon"),  # icon thật của KTTV cho hiện tại
@@ -137,7 +136,6 @@ class NchmfWeather(CoordinatorEntity, WeatherEntity):
                     "condition": h.get("condition"),
                     "condition_text": h.get("condition_text"),
                     "humidity": h.get("humidity"),
-                    "pop": h.get("pop"),
                     "precipitation": h.get("precipitation"),
                     "wind_speed": h.get("wind_speed"),  # m/s thô
                     "wind_dir": h.get("wind_dir"),  # nhãn VN
@@ -163,7 +161,6 @@ class NchmfWeather(CoordinatorEntity, WeatherEntity):
                     humidity=d.get("humidity"),
                     native_wind_speed=d.get("wind_speed"),
                     wind_bearing=d.get("wind_bearing"),
-                    precipitation_probability=d.get("pop"),
                     native_precipitation=d.get("precipitation"),
                 )
             )

@@ -25,9 +25,18 @@ from .const import (
     DOMAIN,
     ISSUE_NO_DATA,
     OBS_URL,
+    STALE_MAX_HOURS,
     USER_AGENT,
 )
-from .parser import parse_obs, pick_current, rank_stations, sample_points, transform
+from .parser import (
+    merge_current,
+    observation_datetime,
+    parse_obs,
+    pick_current,
+    rank_stations,
+    sample_points,
+    transform,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,26 +76,30 @@ async def async_discover_stations(
 
     API chỉ trả trạm gần nhất mỗi lần gọi -> quét đồng thời tâm + 2 vòng quanh
     tâm, khử trùng theo StationID, xếp theo khoảng cách. Trả tối đa `limit` trạm
-    dạng {id, name, province, lat, lon, distance_km}.
+    dạng {id, name, province, lat, lon, distance_km}. Mọi lần gọi đều lỗi ->
+    raise lỗi đầu tiên (để config flow báo cannot_connect).
     """
     session = async_get_clientsession(hass)
 
     async def _one(la, lo):
-        try:
-            async with asyncio.timeout(15):
-                async with session.get(
-                    API_URL,
-                    params={"lat": la, "lon": lo},
-                    headers={"User-Agent": USER_AGENT},
-                ) as resp:
-                    resp.raise_for_status()
-                    return (await resp.json()).get("Station")
-        except Exception:  # noqa: BLE001
-            return None
+        async with asyncio.timeout(15):
+            async with session.get(
+                API_URL,
+                params={"lat": la, "lon": lo},
+                headers={"User-Agent": USER_AGENT},
+            ) as resp:
+                resp.raise_for_status()
+                return (await resp.json()).get("Station")
 
     points = sample_points(lat, lon)
-    results = await asyncio.gather(*(_one(la, lo) for la, lo in points))
-    return rank_stations(lat, lon, [s for s in results if s], limit)
+    results = await asyncio.gather(
+        *(_one(la, lo) for la, lo in points), return_exceptions=True
+    )
+    errors = [r for r in results if isinstance(r, BaseException)]
+    if len(errors) == len(results):
+        raise errors[0]
+    stations = [r for r in results if r and not isinstance(r, BaseException)]
+    return rank_stations(lat, lon, stations, limit)
 
 
 class NchmfCoordinator(DataUpdateCoordinator):
@@ -105,6 +118,7 @@ class NchmfCoordinator(DataUpdateCoordinator):
         )
         self._lat = entry.data[CONF_LAT]
         self._lon = entry.data[CONF_LON]
+        self._forecast_ok_at = None  # lần cuối lấy + chuẩn hoá forecast thành công
 
     async def _async_update_data(self) -> dict:
         # Forecast (bắt buộc) + quan trắc thời gian thực (tuỳ chọn) gọi SONG SONG.
@@ -114,63 +128,60 @@ class NchmfCoordinator(DataUpdateCoordinator):
             return_exceptions=True,
         )
 
-        if isinstance(forecast_payload, Exception):
-            return self._keep_last(f"Lỗi gọi API KTTV: {forecast_payload}")
-
-        try:
-            data = transform(forecast_payload)
-        except Exception as err:  # noqa: BLE001
-            return self._keep_last(f"Lỗi chuẩn hoá JSON KTTV: {err}", err)
-        data["stale"] = False
-
-        # 'current': ưu tiên QUAN TRẮC thật (trạm gần nhất); nếu thiếu -> dùng điểm
-        # dự báo gần giờ hiện tại. PoP/giờ luôn lấy từ forecast (quan trắc không có).
-        now = dt_util.now()
-        fc_current = pick_current(data["hourly"], now.hour)
         obs: dict = {}
         if not isinstance(obs_payload, Exception):
             try:
                 obs = parse_obs(obs_payload)
             except Exception:  # noqa: BLE001
                 obs = {}
-        # Chỉ đè field CÓ giá trị của quan trắc lên forecast: field quan trắc bị
-        # thiếu (vd gió "lặng" không parse ra tốc độ, Weather_Text rỗng) sẽ KHÔNG
-        # xoá mất giá trị forecast hợp lệ (tránh gió/điều kiện hiện tại về None).
-        if obs:
-            data["current"] = {
-                **fc_current,
-                **{k: v for k, v in obs.items() if v is not None},
-            }
-            data["current_source"] = "observation"
-        else:
-            data["current"] = fc_current
-            data["current_source"] = "forecast"
-        data["update_time"] = self._current_time(now, obs, data["current"])
+        now = dt_util.now()
+
+        if isinstance(forecast_payload, Exception):
+            return self._keep_last(f"Lỗi gọi API KTTV: {forecast_payload}", now, obs)
+
+        try:
+            data = transform(forecast_payload)
+        except Exception as err:  # noqa: BLE001
+            return self._keep_last(f"Lỗi chuẩn hoá JSON KTTV: {err}", now, obs, err)
+
+        self._forecast_ok_at = dt_util.utcnow()
+        data["stale"] = False
+        self._set_current(data, now, obs)
         self._check_health(data)
         return data
 
-    def _keep_last(self, msg: str, err: Exception | None = None) -> dict:
-        """Fetch lỗi: giữ dữ liệu lần trước (đánh dấu stale) thay vì làm entity
-        unavailable. Chưa có dữ liệu lần nào (lần nạp đầu) -> UpdateFailed như cũ."""
-        if not self.data:
+    @staticmethod
+    def _set_current(data: dict, now, obs: dict) -> None:
+        """'current': ưu tiên QUAN TRẮC thật (trạm gần nhất); nếu thiếu -> dùng điểm
+        dự báo gần giờ hiện tại."""
+        fc_current = pick_current(data["hourly"], now.hour)
+        data["current"] = merge_current(fc_current, obs) if obs else fc_current
+        data["current_source"] = "observation" if obs else "forecast"
+        when = observation_datetime(now, obs.get("obs_time")) if obs else None
+        data["update_time"] = (
+            when.isoformat() if when else data["current"].get("datetime")
+        )
+
+    def _keep_last(
+        self, msg: str, now, obs: dict, err: Exception | None = None
+    ) -> dict:
+        """Forecast lỗi: giữ forecast lần trước (đánh dấu stale), vẫn cập nhật
+        quan trắc nếu lấy được. Chưa có dữ liệu, hoặc forecast cũ quá
+        STALE_MAX_HOURS -> UpdateFailed (entity unavailable)."""
+        max_age = timedelta(hours=STALE_MAX_HOURS)
+        if (
+            not self.data
+            or self._forecast_ok_at is None
+            or dt_util.utcnow() - self._forecast_ok_at > max_age
+        ):
             raise UpdateFailed(msg) from err
         if not self.data.get("stale"):
             _LOGGER.warning("%s — giữ dữ liệu gần nhất", msg)
-        return {**self.data, "stale": True}
-
-    @staticmethod
-    def _current_time(now, obs: dict, current: dict) -> str | None:
-        """Thời điểm của 'current': giờ QUAN TRẮC thật nếu có (obs_time là giờ trong
-        ngày), ngược lại datetime của điểm dự báo gần giờ hiện tại."""
-        obs_time = obs.get("obs_time") if obs else None
-        if obs_time is not None:
-            try:
-                return now.replace(
-                    hour=int(obs_time), minute=0, second=0, microsecond=0
-                ).isoformat()
-            except (ValueError, TypeError):
-                pass
-        return current.get("datetime")
+        data = {**self.data, "stale": True}
+        # Quan trắc cũng lỗi -> giữ nguyên 'current' cũ (không lùi về dự báo).
+        if obs:
+            self._set_current(data, now, obs)
+        return data
 
     def _check_health(self, data: dict) -> None:
         """Tạo/xoá repair issue: gọi OK nhưng thiếu dữ liệu lõi = API đổi schema."""

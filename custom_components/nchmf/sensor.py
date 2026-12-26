@@ -1,4 +1,4 @@
-"""Sensor phụ trợ cho NCHMF: nhiệt độ, độ ẩm, gió, xác suất mưa (hiện tại)."""
+"""Sensor phụ trợ cho NCHMF: nhiệt độ, độ ẩm, gió, mưa, mây... (hiện tại)."""
 from __future__ import annotations
 
 from homeassistant.components.sensor import (
@@ -15,6 +15,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -27,12 +28,16 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator = hass.data[DOMAIN][entry.entry_id]
+    # Sensor "Xác suất mưa" đã bỏ ở 2.11.0 -> xoá khỏi registry của bản cài cũ.
+    registry = er.async_get(hass)
+    old_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_pop")
+    if old_id:
+        registry.async_remove(old_id)
     async_add_entities(
         [
             NchmfTemp(coordinator, entry),
             NchmfHumidity(coordinator, entry),
             NchmfWind(coordinator, entry),
-            NchmfPop(coordinator, entry),
             NchmfPrecip(coordinator, entry),
             NchmfCloud(coordinator, entry),
             NchmfWindDir(coordinator, entry),
@@ -109,33 +114,12 @@ class NchmfWind(_Base):
         }
 
 
-class NchmfPop(_Base):
-    """Xác suất mưa (PoP) của điểm dự báo gần giờ hiện tại."""
-
-    _attr_translation_key = "precipitation_probability"
-    _attr_icon = "mdi:weather-rainy"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = PERCENTAGE
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator, entry, "pop")
-
-    @property
-    def native_value(self):
-        return self._current.get("pop")
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        return {"precipitation": self._current.get("precipitation")}
-
-
 class NchmfPrecip(_Base):
     """Lượng mưa (mm) — quan trắc (Rainfall) nếu có, else forecast (Prec)."""
 
     _attr_device_class = SensorDeviceClass.PRECIPITATION
-    # Lượng mưa TÍCH LUỸ (mm), không phải giá trị tức thời -> TOTAL cho đúng ngữ
-    # nghĩa long-term statistics (device_class precipitation khuyến nghị TOTAL).
-    _attr_state_class = SensorStateClass.TOTAL
+    # KHÔNG đặt state_class: đây là lượng mưa của một kỳ quan trắc/dự báo, không
+    # phải bộ đếm cộng dồn -> TOTAL sẽ trừ vào tổng mỗi khi giá trị giảm.
     _attr_native_unit_of_measurement = UnitOfPrecipitationDepth.MILLIMETERS
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:

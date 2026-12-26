@@ -108,12 +108,12 @@ def transform(payload: dict) -> dict:
         text = f.get("Weather_Text") or ""
         icon = f.get("Icon")
         base_day = _iso_day(f.get("ForecastDate"))
+        # Field PoP của API KHÔNG phải xác suất mưa (96 đi với ngày không mưa) -> bỏ qua.
         common = {
             "humidity": _round_int(f.get("RH")),
             "wind_speed": f.get("Speed"),
             "wind_bearing": f.get("Direction"),
             "wind_dir": wind_direction(f.get("Direction")),
-            "pop": _round_int(f.get("PoP")),
             "precipitation": f.get("Prec"),
             "cloud": f.get("Cloud"),
             "condition_text": text,
@@ -142,6 +142,9 @@ def transform(payload: dict) -> dict:
             )
 
     daily.sort(key=lambda d: d["datetime"] or "")
+    # Ngày cuối của chuỗi thường thiếu dữ liệu (API trả Tmax == Tmin) -> bỏ templow.
+    if daily and daily[-1]["templow"] == daily[-1]["temperature"]:
+        daily[-1]["templow"] = None
     hourly.sort(key=lambda h: h["hour"] if h["hour"] is not None else 0)
 
     return {
@@ -162,8 +165,44 @@ def pick_current(hourly: list[dict], now_hour: int) -> dict:
     return min(hourly, key=lambda h: abs((h.get("hour") or 0) - now_hour))
 
 
+def merge_current(fc_current: dict, obs: dict) -> dict:
+    """Đè quan trắc lên điểm dự báo, chỉ với field CÓ giá trị.
+
+    Gió đi theo CỤM: quan trắc có tốc độ thì lấy cả tốc độ/nhãn/độ của quan trắc
+    (lặng gió -> độ = None), không thì giữ cả cụm của dự báo -> không trộn lẫn.
+    """
+    wind_keys = ("wind_speed", "wind_dir", "wind_bearing")
+    out = dict(fc_current)
+    out.update(
+        {
+            k: v
+            for k, v in obs.items()
+            if k not in wind_keys and v is not None and v != ""
+        }
+    )
+    if obs.get("wind_speed") is not None:
+        out.update({k: obs.get(k) for k in wind_keys})
+    return out
+
+
+def observation_datetime(now: datetime, obs_time) -> datetime | None:
+    """Giờ quan trắc (0..23) -> datetime. None nếu không đọc được.
+
+    Giờ nằm ở tương lai quá 1 tiếng (vd 00:10 mà obs_time = 23) là của hôm qua.
+    """
+    try:
+        when = now.replace(hour=int(obs_time), minute=0, second=0, microsecond=0)
+    except (ValueError, TypeError):
+        return None
+    if when - now > timedelta(hours=1):
+        when -= timedelta(days=1)
+    return when
+
+
 def _wind_from_text(text: str):
     """'Gió nam đông nam - tốc độ: 1 m/s' -> (speed:float|None, dir_label, bearing)."""
+    if "lặng gió" in (text or "").lower():
+        return 0.0, "Lặng gió", None
     speed = None
     m = re.search(r"tốc\s*độ\s*:?\s*([\d.,]+)\s*m/s", text or "")
     if m:

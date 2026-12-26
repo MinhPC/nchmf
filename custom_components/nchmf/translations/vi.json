@@ -47,9 +47,6 @@
   },
   "entity": {
     "sensor": {
-      "precipitation_probability": {
-        "name": "Xác suất mưa"
-      },
       "cloud": {
         "name": "Lượng mây"
       },
